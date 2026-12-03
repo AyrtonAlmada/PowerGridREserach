@@ -1,69 +1,79 @@
 # PowerGridREserach — EMT-informed dynamic contingency screening
 
-Julia tools for stochastic electromechanical simulation, cumulative line-overload
-indicators, and cross-entropy importance sampling. The project uses high-fidelity
-EMT trajectories to inform a reduced model for repeated dynamic contingency
-assessment.
+Julia tools and reference data for **Counterfactual Screening of Rare Secondary
+Overloads in Power Grids with a Stochastic Surrogate for Electromagnetic Transient
+Simulations**, by Ayrton Almada, Laurent Pagnier, Igal Goldshtein, and Michael
+(Misha) Chertkov (Paper 3).
 
+The study calibrates a stochastic electromechanical surrogate against ParaEMT
+responses to single-pole opening and reclosure. Deterministic moment propagation
+identifies the effective coupling and noise amplitude. The calibrated surrogate
+then supports repeated contingency simulations, accumulated overload-duration
+calculations, and cross-entropy importance sampling of rare secondary overloads.
+
+**Paper:** [arXiv:2611.20212](https://arxiv.org/abs/2611.20212)  
 **Project repository:** [AyrtonAlmada/PowerGridREserach](https://github.com/AyrtonAlmada/PowerGridREserach)  
 **EMT reference software:** [NatLabRockies/ParaEMT_public](https://github.com/NatLabRockies/ParaEMT_public)
 
-Historical Israel studies and WECC240 experiments are stored separately. Each
-released experiment should identify its input files, model parameters, solver
-settings, random seeds, and source-code revision.
+The equations, protocol, and reported results below follow the manuscript reviewed
+on **3 December 2026**. Section, equation, figure, and table numbers refer to that
+version. The displayed results are transcribed from the paper; they are not new
+simulation results.
 
-## Release status
+## Repository status
 
-This README specifies the phase-endpoint noise model below and documents
-**`:stratonovich_heun`** as the stochastic trajectory backend. It records the
-line-disjoint calibration/testing partition for the global models `M1/M2`, the
-additional case-specific calibration used by `M3/M4`, and the distinct fitting
-and assessment times in Paper 3. It also incorporates the regenerated temporal
-studies, which use the same random-seed configuration and agree at
-`T_op = T_ev = 1.5 s`. These protocol descriptions and results supersede the
-earlier README treatment of the hierarchy and temporal studies.
+The implementation statements below refer to repository commit
+[`caf5cd7`](https://github.com/AyrtonAlmada/PowerGridREserach/tree/caf5cd7ebf121f30ebeacc69673864190368a195),
+reviewed on 3 December 2026. This README distinguishes the paper's mathematical
+specification from the current configuration and remaining reproduction work.
 
-**Implementation alignment:** this README update does not change the Julia
-module. Its noise-construction routine and experiment configuration must be
-updated to produce the stated lower-right-block matrices before running this
-model. Selecting the integration backend alone does not select or change the
-noise matrix. The matrix checks in the example below prevent an incompatible
-configuration from running unnoticed. The duration sampler, likelihood ratio,
-configuration, and saved metadata must also agree on whether a duration parameter
-is a mean or a rate; the manuscript convention is specified in
-[Cross-entropy importance sampling](#cross-entropy-importance-sampling). This is
-a documentation update, not a new execution or verification of the Julia code.
+| Item | Current implementation or record | Relation to Paper 3 |
+|---|---|---|
+| Endpoint noise | `noise_structure=:phase_endpoints` constructs the lower-right phase block with one common `sigma` at both endpoints. | The required matrix construction is already present. |
+| Stochastic propagation | `backend=:stratonovich_heun` implements a pathwise Stratonovich predictor–corrector. | This is an available backend; its presence does not identify the historical solver used for every paper result. |
+| Default experiment | `config/wecc240.toml` selects `source_random_map` and `phase_difference`. | Both selections differ from the phase-endpoint Heun example below. |
+| Duration parameters | The sampler and likelihood use rates; the configuration sets `nominal_duration_rate=0.1`. | That setting gives a mean of 10 s. The paper's mean of 0.1 s corresponds to rate 10 s⁻¹. |
+| CE duration update | `cem_exponential` smooths rates. | Appendix E smooths duration means. A reciprocal parameter conversion alone does not make the two adaptation sequences identical. |
+| Initial phases | `initial_state` uses `pinv(L) * p` with zero initial frequency deviations. | The resulting minimum-norm gauge must be reconciled with the paper's fixed-reference-bus coordinates. |
+| Case and fault catalogue | The driver samples the 248 processed branch rows; the paper screens 329 initiating lines. | The raw-to-processed transformation and fault mapping remain necessary for reproducing that catalogue. |
 
-The ParaEMT calibration reference dataframes and the corresponding surrogate
-dataframes are now available in the repository as ZIP archives. The reference
-archives are stored in
-[`data/wecc240/calibration/emt/`](data/wecc240/calibration/emt/), and the
-surrogate archives are stored in
-[`data/wecc240/calibration/surrogate/`](data/wecc240/calibration/surrogate/).
-Each directory contains 14 ZIP archives. The exact ParaEMT revision
-used to generate them remains to be recorded. The package's Julia tests have
-not been executed in the preparation environment; local test results and the
-resolved Julia environment must accompany a reproducible release.
+The repository contains 14 ParaEMT ZIP archives and 14 surrogate ZIP archives in
+the [calibration directories](#calibration-archive-and-paraemt-provenance).
+Archive counts alone do not establish scenario completeness or the historical
+ParaEMT revision. The checked tree contains a provenance template, but no resolved
+`Manifest.toml` or complete calibration optimizer and figure-generation workflow.
+The current Julia tests cover other noise selections; they do not contain a
+dedicated assertion for the phase-endpoint matrices. Julia execution and new
+calibration runs are outside this documentation update.
 
-## Workflow
+Some auxiliary documentation predates the current source and archive uploads.
+In particular, `docs/VALIDATION_STATUS.md` describes the earlier preparation
+environment and says that the reference dataset was not supplied. Use that file
+as a record of the checks performed at that stage, alongside the current archive
+inventory and the distinctions above.
 
-```text
-ParaEMT reference trajectories
-              ↓
-EMT-informed parameter calibration
-              ↓
-Stratonovich surrogate trajectories
-              ↓
-Line-specific and global overload durations
-              ↓
-Importance-weighted probabilities and contingency rankings
-```
+## Workflow and paper structure
 
-The surrogate parameters describe the physical reduced model. The CEM proposal
-parameters describe how contingencies are sampled. These are separate inputs:
-adapting a proposal does not recalibrate the surrogate. Calibration at reclosure
-and subsequent post-reclosure assessment are also separate experiments; their
-time settings must not be interchanged.
+The workflow starts with matched EMT observations and deterministic moment-based
+calibration. It then propagates the calibrated stochastic model, computes
+line-specific and global overload durations, and estimates probabilities under a
+specified contingency law. The fault–element map identifies which monitored
+elements are exposed by each initiating fault.
+
+The surrogate parameters specify the reduced dynamics. The CE proposal parameters
+control how contingencies are sampled. Proposal adaptation leaves the calibrated
+surrogate unchanged. Calibration at reclosure and subsequent assessment also use
+different time settings, as summarized below.
+
+| Paper component | Corresponding README section |
+|---|---|
+| Reduced dynamics and moment equations, Sec. II A–B and Appendix C | [Network and state variables](#network-and-state-variables), [piecewise surrogate](#piecewise-stochastic-surrogate), and [moment propagation](#deterministic-moment-propagation) |
+| Calibration design and state transfer, Sec. III A, Sec. IV A–B, and Appendix D | [Calibration and evaluation protocol](#wecc240-calibration-and-evaluation-protocol) |
+| Overload events and conditional exposure | [Dynamic overload indicators](#dynamic-overload-indicators) |
+| Probability estimation, Sec. III B and Appendix E | [Cross-entropy importance sampling](#cross-entropy-importance-sampling) |
+| Probabilities, uncertainty, and runtime, Sec. IV C–E and Tables II–V | [Reported screening results](#reported-screening-results) |
+| Fault–element and duration-resolved results, Fig. 5 and Appendix F | [Conditional risk maps](#conditional-risk-maps) |
+| Reproduction materials and provenance | [Repository organization](#repository-organization), [saved outputs](#saved-outputs-and-reproducibility), and [calibration archives](#calibration-archive-and-paraemt-provenance) |
 
 ## WECC240 calibration and evaluation protocol
 
@@ -106,12 +116,14 @@ The operating-state family is generated by uniformly scaling the nominal
 active-power injection vector:
 
 ```math
-p(z_c)=c\,p^{(0)},\qquad c\in\{0.75,0.76,\ldots,1.20\}.
+P(z_\chi)=\chi P^{(0)},\qquad
+\chi\in\{0.75,0.76,\ldots,1.20\}.
 ```
 
-Here `c` is the injection scale, denoted by `lambda` in the manuscript's
-operating-state formula. It is not the exponential duration mean `lambda0`.
-The pre-fault equilibrium is recomputed for each scale. The topology and dynamic
+Here $`\chi`$ is the injection scale in Eq. (24), and $`P(z)`$ is the
+state-space forcing defined below. The nodal injection vector is scaled by the
+same factor. The nominal exponential duration mean is a separate parameter,
+$`\tau_0=0.1\,\mathrm{s}`$. The pre-fault equilibrium is recomputed for each scale. The topology and dynamic
 parameters remain fixed, and each EMT–surrogate comparison uses corresponding
 initial conditions, the same phase reference, and the same switching sequence.
 
@@ -199,6 +211,69 @@ not an ensemble of repeated random ParaEMT runs at an identical operating point.
 Observations from `testing_lines` do not enter the global `M1/M2` fit or its
 targets. They enter only the separate specialized calibration described below.
 
+Let $`H`$ be the common EMT-to-surrogate observation operator and
+$`W_e=W_{e,H}^{(0)}`$ the diagonal endpoint mask. At
+$`T=T_{\mathrm{op}}=T_{\mathrm{ev}}=0.8\,\mathrm{s}`$, define
+
+```math
+r_{e,z}(\Theta)
+=H\mu_\Theta(T;e,z)-y^{\mathrm{EMT}}_{e,z}(T).
+```
+
+For the global fit, Eq. (14) and Appendix C give
+
+```math
+\begin{aligned}
+J_{\mathrm{map}}^{(0)}(\Theta)
+={}&\sum_{(e,z)\in\mathcal D_{\mathrm{train}}}
+\left\|W_e r_{e,z}(\Theta)\right\|_2^2\\
+&+\zeta_{\mathrm{cov}}
+\sum_{(e,z)\in\mathcal D_{\mathrm{train}}}
+\left\|W_e\left(
+H\Sigma_\Theta(T;e,z)H^{\mathsf T}
+-\widehat\Sigma_e^{\mathrm{EMT}}
+\right)W_e\right\|_F^2\\
+&+\zeta_{\mathrm{reg}}\mathcal R(\Theta),
+\qquad
+\zeta_{\mathrm{cov}}=1.0,\quad
+\zeta_{\mathrm{reg}}=0.5.
+\end{aligned}
+```
+
+The reference covariance at each training line uses the 46 training operating
+states and the sample-covariance divisor 45:
+
+```math
+\begin{aligned}
+\bar y_e^{\mathrm{EMT}}
+&=\frac1{46}\sum_{z\in\mathcal Z_{\mathrm{train}}}
+y_{e,z}^{\mathrm{EMT}}(T),\\
+\widehat\Sigma_e^{\mathrm{EMT}}
+&=\frac1{45}\sum_{z\in\mathcal Z_{\mathrm{train}}}
+\left(y_{e,z}^{\mathrm{EMT}}(T)-\bar y_e^{\mathrm{EMT}}\right)
+\left(y_{e,z}^{\mathrm{EMT}}(T)-\bar y_e^{\mathrm{EMT}}\right)^{\mathsf T}.
+\end{aligned}
+```
+
+The masked covariance and regularizer are
+
+```math
+\begin{aligned}
+\Sigma_{\Theta,e,z}^{(0)}
+&=W_e H\Sigma_\Theta(T;e,z)H^{\mathsf T}W_e,\\
+\mathcal R(\Theta)
+&=\sum_{(e,z)\in\mathcal D_{\mathrm{train}}}
+\left|\log\det\left(\Sigma_{\Theta,e,z}^{(0)}+0.01I\right)\right|.
+\end{aligned}
+```
+
+This is the **absolute log-determinant penalty** in Eqs. (C9)–(C10). The
+identity shift is applied after masking, including directions outside the
+endpoint subspace. The global covariance construction above should not be
+silently assigned to every specialized fit: the archived `M3/M4` records must
+identify the covariance target actually used for each model. One deterministic
+trajectory at a single operating point does not supply a sample covariance.
+
 | Model | Fitted coefficient sets | Calibration observations at `T_op = T_ev = 0.8 s` | Interpretation of Figure 4 assessment |
 |---|---|---|---|
 | `M0` | None; fixed `alpha = 2/3`, `sigma = 0` | No fitting | Fixed-baseline comparison |
@@ -255,10 +330,28 @@ The reported ranges belong to different experiments:
 
 | Result | Timing and operating conditions | Reported relative state error |
 |---|---|---|
-| Figure 4, global stochastic model `M2` | `T_op = 1.5 s`, `T_ev = 2.5 s`; all 46 injection scales | Approximately `0.0968–0.15` |
+| Figure 4, fixed deterministic model `M0` | `T_op = 1.5 s`, `T_ev = 2.5 s`; all 46 injection scales | Approximately `0.24–0.40` |
+| Figure 4, fitted deterministic model `M1` | Same assessment | Most cases approximately `0.17–0.29` |
+| Figure 4, global stochastic model `M2` | Same assessment | Approximately `0.0968–0.15`; mean `0.098` |
+| Figure 4, specialized models `M3/M4` | Same assessment after their additional calibration | Narrower distributions and modest further reductions |
 | Figure 9 at reclosure | `T_op = T_ev = 1.5 s`; nominal injections | Approximately `0.068–0.086` |
 | Figure 9 after reclosure | `T_op = 1.5 s`, `T_ev = 2.5 s`; nominal injections | Approximately `0.11–0.15` |
 | Figure 10 at its longest tested duration | `T_op = T_ev = 1.5 s`; nominal injections | Approximately `0.068–0.086` |
+
+The main improvement in the reported hierarchy occurs from `M1` to `M2`.
+Because $`\mathrm{RSE}_{\mathrm{map}}`$ scores the projected mean state, the
+paper relates this improvement to the contribution of the noise-induced drift.
+The smaller additional reductions from `M3/M4` require the specialized reference
+information described above. This state-error comparison does not establish the
+same ordering of overload-probability accuracy.
+
+Appendix D reports `M4` coupling values approximately `0.342–0.810`, with mean
+`0.558`, and noise amplitudes approximately `1.070–2.643`, with mean `1.620`,
+in the manuscript's normalization. These are ranges across the 1,150 fitted
+pairs; the screening calculations retain the global pair `(0.516, 1.5)`.
+The sequence-informed deterministic reference $`\alpha_{\mathrm{seq}}\simeq0.560`$
+motivates the direction of the coupling correction. It is not an additional
+implemented or tested member of the hierarchy.
 
 Figures 9–10 contain **no injection-rescaling sweep** and use the same fixed
 `M2` pair. Figure 9 varies the observation time after reclosure at `1.5 s`;
@@ -294,7 +387,9 @@ catalogue. Paper 3 samples among **329 initiating lines**, using the same fixed
 global parameter pair. This extends the model's application beyond the
 line-disjoint assessment set; it is not an EMT validation of all 329 lines.
 The screening horizon is `T_h = 10 s`, distinct from the `0.8 s` calibration
-time and `2.5 s` hierarchy-assessment time.
+time and `2.5 s` hierarchy-assessment time. The reported screening
+trajectory-evaluation interval is `0.01 s`; it does not specify the internal
+integration step.
 
 The nominal open-phase duration has exponential **mean `0.1 s`**. This
 probability law is separate from the fixed durations used for calibration and
@@ -303,41 +398,160 @@ and surrogate drivers; the duration-resolved plots condition on duration
 instead. Agreement in the state metric does not establish accuracy of every
 resulting overload-probability estimate.
 
-## Repository organization
+## Reported screening results
 
-```text
-PowerGridREserach/
-├── README.md
-├── Project.toml
-├── PowerGridsFunctions3.jl          # convenience loader
-├── src/PowerGridsFunctions3.jl      # surrogate, overload metrics, and CEM
-├── config/wecc240.toml             # experiment settings
-├── examples/wecc240/
-├── scripts/
-│   ├── run_wecc_cem.jl
-│   ├── capture_paraemt_provenance.py
-│   ├── audit_inputs.py
-│   └── index_calibration.py
-├── test/runtests.jl
-├── data/wecc240/
-│   ├── upstream/                   # original ParaEMT case inputs
-│   ├── processed/                  # surrogate branch and bus tables
-│   ├── metadata/                   # mappings, manifests, and input audit
-│   └── calibration/
-│       ├── emt/                    # ParaEMT1.zip through ParaEMT14.zip
-│       └── surrogate/              # Surrogate1.zip through Surrogate14.zip
-├── results/wecc240/                # separate directory for each run
-├── legacy/
-│   ├── israel/                     # preserved historical case studies
-│   └── source/                     # original supplied source files
-├── provenance/
-├── docs/
-└── manuscript/
+The following values reproduce Tables II–IV at their displayed precision.
+Both methods use the same calibrated `M2` surrogate and nominal contingency law.
+The probabilities are conditional on a fault occurring in the 329-line catalogue.
+These tables estimate the global exceedance probability
+$`Q(\gamma)=\mathbb P(S>\gamma)`$.
+
+### Probability estimates and statistical uncertainty
+
+| γ [s] | Method | Final samples | Probability estimate | Standard error | Relative SE [%] |
+|---:|:---|---:|---:|---:|---:|
+| 0 | CEM | 25,000 | 0.05600 | 0.001678 | 2.997 |
+| 0 | MC | 125,000 | 0.05606 | 0.0006506 | 1.161 |
+| 0.5 | CEM | 40,000 | 0.02628 | 0.0005430 | 2.067 |
+| 0.5 | MC | 175,000 | 0.02636 | 0.0003830 | 1.453 |
+| 5 | CEM | 105,000 | 0.007743 | 0.0002290 | 2.958 |
+| 5 | MC | 250,000 | 0.007872 | 0.0001767 | 2.245 |
+| 10 | CEM | 155,000 | 0.002723 | 0.0001940 | 7.125 |
+| 10 | MC | 300,000 | 0.002900 | 0.00009818 | 3.385 |
+
+### Evaluation budgets and measured runtimes
+
+Each displayed CEM run includes one adaptation of `250 × 20 = 5,000`
+trajectories, followed by its final estimation batch. MC has no adaptation stage.
+
+| γ [s] | Method | Total evaluations | Adaptation [s] | Estimation [s] | Total [s] |
+|---:|:---|---:|---:|---:|---:|
+| 0 | CEM | 30,000 | 924.1 | 3,538 | 4,462 |
+| 0 | MC | 125,000 | 0 | 22,100 | 22,100 |
+| 0.5 | CEM | 45,000 | 941.5 | 6,235 | 7,177 |
+| 0.5 | MC | 175,000 | 0 | 31,850 | 31,850 |
+| 5 | CEM | 110,000 | 938.7 | 18,760 | 19,700 |
+| 5 | MC | 250,000 | 0 | 45,360 | 45,360 |
+| 10 | CEM | 160,000 | 950.2 | 27,330 | 28,280 |
+| 10 | MC | 300,000 | 0 | 55,470 | 55,470 |
+
+The paper rounds stage times and totals independently, so the displayed stage
+values need not sum exactly to the displayed total. These are measured sampling
+costs; they exclude offline EMT reference generation and parameter identification.
+
+At the reported budgets, CEM uses fewer evaluations and less total time, with
+MC-to-CEM runtime ratios `4.952`, `4.438`, `2.303`, and `1.961` in increasing
+threshold order. **The CEM standard error is larger at every reported threshold.**
+The runtime comparison therefore has different sampling precision at each method's
+chosen budget. It does not establish a matched-precision speedup.
+
+Appendix E separates the effect of sample count using the ratio of estimated
+per-draw contribution variances:
+
+```math
+\widehat V_{\mathrm{ratio}}
+=\frac{N_{\mathrm{MC}}\,
+\widehat{\mathrm{se}}_{\mathrm{MC}}^{\,2}}
+{N_{\mathrm{CEM}}\,
+\widehat{\mathrm{se}}_{\mathrm{CEM}}^{\,2}},
 ```
 
-Follow [MIGRATION.md](docs/MIGRATION.md) to move the existing Israel folders
-without discarding their history or results. The release-candidate package does
-not contain a replacement copy of those historical results.
+where both counts refer to final batches. The weight diagnostics and reported
+ratios are:
+
+| γ [s] | CEM weight ESS | CEM maximum normalized weight | MC maximum normalized weight | MC/CEM contribution-variance ratio |
+|---:|---:|---:|---:|---:|
+| 0 | 20,090 | 0.00005976 | 0.000008000 | 0.7517 |
+| 0.5 | 32,140 | 0.00003817 | 0.000005714 | 2.1761 |
+| 5 | 84,370 | 0.00001429 | 0.000004000 | 1.4184 |
+| 10 | 124,500 | 0.00001573 | 0.000003333 | 0.4957 |
+
+For MC, the weight ESS equals the final sample count. The per-draw variance
+comparison favors CEM at `γ = 0.5` and `5 s`, and MC at `γ = 0` and `10 s`.
+The proposal is adapted to large global scores, so its efficiency depends on
+the exceedance threshold used in the final estimate.
+
+CEM–MC agreement concerns estimation under their common surrogate. It does not
+independently establish agreement of the overload events or tail probabilities
+with EMT. Larger sampling budgets reduce statistical uncertainty while leaving
+model discrepancy unchanged.
+
+### Computational context
+
+Section IV E reports a mean surrogate evaluation time of approximately `0.19 s`.
+Table V reproduces an external ParaEMT benchmark of `29 s` on one core and
+`28 s` on eight cores for a `1 s` simulated horizon with a `50 μs` internal step.
+The horizon, fidelity, numerical settings, and potentially hardware differ.
+Those values provide computational context; they do not support a controlled
+surrogate-to-EMT speedup or a full EMT-ensemble runtime extrapolation.
+
+The complete screening runs take hours per threshold at the reported budgets.
+The study is a proof of concept. Operational update time would include adaptation
+and final estimation at the required precision. Parallel trajectories and proposal
+reuse across nearby operating states remain options to evaluate.
+
+### Conditional risk maps
+
+Figure 5 displays $`Q_{ij}(e;1\,\mathrm{s})`$ over
+$`T_h=10\,\mathrm{s}`$. Rows are ten displayed initiating faults; columns are
+monitored elements. Each entry conditions on its row's fault and averages over
+the nominal duration law and surrogate randomness. The row order is not a ranking
+of the scalar scores $`Q(e;\gamma)`$, and the entries do not estimate how often
+the initiating fault occurs. An entry describes secondary exposure when the
+monitored element differs from the faulted element; otherwise it is self-exposure.
+The continuous colorbar has labeled ticks through `0.015` and is independent of
+the probability classes in Figure 12.
+
+Figure 12 instead conditions on open-phase duration and varies that duration over
+a fixed `10 s` screening window. The paper reports `150,000` surrogate simulations
+for this assessment, without identifying that count as a separate budget for every
+line or duration. Its line-specific event is $`S_{ij}>1\,\mathrm{s}`$, with the
+following illustrative classes:
+
+| Figure 12 label | Duration-conditioned exceedance probability |
+|---|---|
+| Safe | Less than `0.025` |
+| Warning | From `0.025` through `0.04`, inclusive |
+| Emergency | Greater than `0.04` |
+
+These labels are screening categories, not NERC or WECC criteria, relay settings,
+or guarantees of security. A large probability conditional on a long open-phase
+interval can coexist with a small duration-marginalized probability under a
+nominal duration mean of `0.1 s`. In the original Figure 12 graphics, `T_ev = 10 s`
+denotes the total trajectory window, and `T* = 1` denotes the exposure threshold
+`γ = 1 s`; neither label specifies a calibration target.
+
+## Repository organization
+
+The checked repository contains the following files and directories:
+
+| Path | Purpose |
+|---|---|
+| [`Project.toml`](Project.toml) | Julia project dependencies |
+| [`PowerGridsFunctions3.jl`](PowerGridsFunctions3.jl) | Convenience loader |
+| [`src/PowerGridsFunctions3.jl`](src/PowerGridsFunctions3.jl) | Surrogate construction, trajectory propagation, moments, overload metrics, and CEM |
+| [`config/wecc240.toml`](config/wecc240.toml) | Experiment configuration; see the model and duration-convention differences above |
+| [`examples/wecc240/`](examples/wecc240/) | Single-trajectory example |
+| [`scripts/run_wecc_cem.jl`](scripts/run_wecc_cem.jl) | CEM run driver |
+| [`scripts/audit_inputs.py`](scripts/audit_inputs.py) | Processed-network audit |
+| [`scripts/index_calibration.py`](scripts/index_calibration.py) | Calibration-manifest checks |
+| [`scripts/capture_paraemt_provenance.py`](scripts/capture_paraemt_provenance.py) | Capture of ParaEMT source and environment provenance |
+| [`test/runtests.jl`](test/runtests.jl) | Julia tests; phase-endpoint coverage remains to be added |
+| [`data/wecc240/upstream/`](data/wecc240/upstream/) | Original ParaEMT case inputs and upstream notice |
+| [`data/wecc240/processed/`](data/wecc240/processed/) | Surrogate branch and bus tables |
+| [`data/wecc240/metadata/`](data/wecc240/metadata/) | Bus/branch mappings, input audit, and calibration-manifest template |
+| [`data/wecc240/calibration/emt/`](data/wecc240/calibration/emt/) | `ParaEMT1.zip` through `ParaEMT14.zip` |
+| [`data/wecc240/calibration/surrogate/`](data/wecc240/calibration/surrogate/) | `Surrogate1.zip` through `Surrogate14.zip` |
+| [`legacy/source/`](legacy/source/) | Preserved historical source files |
+| [`provenance/`](provenance/) | Input checksums, preparation records, and a ParaEMT provenance template |
+| [`docs/`](docs/) | Data dictionary, implementation notes, migration guidance, and reproducibility records |
+| [`RELEASE_MANIFEST.csv`](RELEASE_MANIFEST.csv) | Recorded release inventory |
+
+Run directories such as `results/wecc240/runs/wecc-run-001/` are generated outputs;
+they are not present in the checked tree. Earlier README references to
+`legacy/israel/` and `manuscript/` do not correspond to directories in this revision.
+The [migration guide](docs/MIGRATION.md) describes how historical case materials
+can be retained separately when preparing a broader release.
 
 ## Network and state variables
 
@@ -352,8 +566,9 @@ X_t = \begin{bmatrix}
 ```
 
 where `n` is the number of modeled nodes, `omega` is the frequency-deviation
-state, and `theta` contains phase angles in a consistently defined reference
-frame. The nominal drift is
+state, and `theta` contains absolute phase coordinates relative to the fixed
+reference bus used in the paper. These are not deviations from the pre-fault
+phase vector. The nominal drift is
 
 ```math
 A=\begin{bmatrix}
@@ -361,7 +576,7 @@ A=\begin{bmatrix}
 I & 0
 \end{bmatrix},
 \qquad
-b(z) = \begin{bmatrix}
+P(z) = \begin{bmatrix}
 M^{-1}p(z) \\
 0
 \end{bmatrix}.
@@ -372,7 +587,8 @@ the weighted network Laplacian, and `p(z)` is the power-injection vector for
 operating state `z`. These are the effective parameters of the supplied reduced
 model, not automatically the detailed machine parameters in the EMT model.
 
-The processed inputs contain **243 bus rows and 248 branch rows**. The supplied
+The repository's [input audit](data/wecc240/metadata/input_audit.json) records
+**243 bus rows and 248 branch rows** in the processed inputs. The supplied
 ParaEMT JSON contains **243 buses, 329 lines, and 122 transformers**. The processed
 branch graph has **70 connected components**; its topology is not silently
 completed by adding missing elements. The input audit records these differences
@@ -389,14 +605,14 @@ files. Input schemas are documented in [DATA_DICTIONARY.md](docs/DATA_DICTIONARY
 ## Piecewise stochastic surrogate
 
 For a faulted line `e = (i,j)`, let its endpoint set be
-$`\partial e=\{i,j\}`$. With pole opening at time zero, the model is
+$`\mathcal N_0(e)=\{i,j\}`$. With pole opening at time zero, the model is
 
-$$
+```math
 \begin{cases}
-dX_t = \bigl[A_e(\alpha)X_t+b(z)\bigr]\,dt + \sum_{r\in\partial e}G_{e,r}(\sigma_{e,z,r})X_t\circ dW_t^r, & 0\leq t<T_{\mathrm{op}} \\
-\dot{X}_t = AX_t+b(z), & T_{\mathrm{op}}<t\leq T_{\mathrm{end}}
+\displaystyle dX_t = \bigl[A_e(\alpha)X_t+P(z)\bigr]\,dt + \sum_{a\in\mathcal N_0(e)}G_{e,a}(\sigma)X_t\circ dW_t^a, & 0\leq t<T_{\mathrm{op}} \\
+\dot{X}_t = AX_t+P(z), & T_{\mathrm{op}}<t\leq T_{\mathrm{end}}
 \end{cases}
-$$
+```
 
 `T_end` denotes the final time of the particular run: `T_ev` for a finite-time
 state comparison or `T_h` for overload screening. It does not identify those
@@ -429,27 +645,29 @@ importance-sampling likelihood ratio.
 
 ### Localized phase-endpoint noise
 
-For the common-amplitude model, the endpoint amplitudes satisfy
-$`\sigma_{e,z,i}=\sigma_{e,z,j}=\sigma`$. The noise matrix is
+The paper uses one amplitude shared by the two endpoints of each faulted line.
+Its sharing across scenarios follows the hierarchy: $`\sigma`$ for the global
+model, $`\sigma_e`$ for `M3`, and $`\sigma_{e,z}`$ for `M4`. Writing the selected
+amplitude as $`\sigma`$, the noise matrix is
 
 ```math
-G_{e,r}(\sigma_{e,z,r})=
+G_{e,a}(\sigma)=
 \begin{bmatrix}
 0 & 0\\
-0 & \sigma M^{-1}\mathbf{e}_r\mathbf{e}_r^{\mathsf T}
+0 & \sigma M^{-1}\mathbf{e}_a\mathbf{e}_a^{\mathsf T}
 \end{bmatrix},
-\qquad r\in\partial e,
+\qquad a\in\mathcal N_0(e),
 ```
 
-where $`\mathbf{e}_r`$ is the `r`th canonical vector in $`\mathbb{R}^n`$ and
-$`M=\mathrm{diag}(m_1,\ldots,m_n)`$, with $`m_r>0`$. For independent endpoint
-amplitudes, replace `sigma` by the corresponding $`\sigma_{e,z,r}`$ in each matrix.
+where $`\mathbf{e}_a`$ is the `a`th canonical vector in $`\mathbb{R}^n`$ and
+$`M=\mathrm{diag}(m_1,\ldots,m_n)`$, with $`m_a>0`$. Independent endpoint
+amplitudes are not part of the fitted hierarchy in this paper.
 
 With the state ordering above, each matrix is diagonal and rank one for nonzero
 amplitude, with its only nonzero entry at
 
 ```math
-[G_{e,r}]_{n+r,n+r}=\frac{\sigma}{m_r}.
+[G_{e,a}]_{n+a,n+a}=\frac{\sigma}{m_a}.
 ```
 
 **The noise acts on phase, not frequency.** Its contribution to the phase equation
@@ -457,8 +675,8 @@ is
 
 ```math
 d\theta_t=\omega_t\,dt+
-\sum_{r\in\partial e}\frac{\sigma}{m_r}
-\mathbf{e}_r\theta_r(t)\circ dW_t^r.
+\sum_{a\in\mathcal N_0(e)}\frac{\sigma}{m_a}
+\mathbf{e}_a\theta_a(t)\circ dW_t^a.
 ```
 
 Consequently, `omega` is the frequency-deviation state supplying the phase drift;
@@ -467,19 +685,21 @@ it is not the pathwise derivative of the noisy phase process.
 This model depends on the phase reference: multiplying absolute phase coordinates
 does not preserve invariance under adding a common constant to every phase.
 Calibration data, initial conditions, and surrogate runs must use the same fixed
-reference convention. The existing initialization chooses the minimum-norm
-pre-fault solution of $`L\theta_0=p(z)`$ when that equation is consistent, with
-zero initial frequency deviations. Do not re-center or wrap the saved phase
-trajectories to change this convention after simulation.
+reference convention. In the checked source, `initial_state` instead chooses the
+minimum-norm pre-fault solution $`\theta_0=L^+p(z)`$ with zero initial frequency
+deviations. The input `Theta0` field is retained as metadata but is not used by
+that initializer. This implementation convention needs to be reconciled with
+the paper's fixed reference before reproducing the calibration. Re-centering or
+wrapping the saved trajectories after simulation does not change the stochastic
+model that was propagated.
 
-The diffusion coefficient $`\sigma/m_r`$ must have units
-$`\mathrm{s}^{-1/2}`$. If `M` is dimensionless in the adopted normalization, `sigma`
-also has those units; otherwise its units must include the inertia scaling.
-Record that normalization alongside the fitted amplitudes.
+The manuscript reports $`[\sigma]=\mathrm{s}^{-1/2}`$ in its state and inertia
+normalization. Record that normalization with each fitted amplitude and retain
+the coefficient $`\sigma/m_a`$ in the implemented matrix.
 
 ### Stratonovich integration
 
-The stochastic trajectory backend is selected explicitly:
+For the pathwise Stratonovich scheme implemented in the current module, select:
 
 ```julia
 backend = :stratonovich_heun
@@ -489,16 +709,18 @@ The predictor and corrector use the **same Wiener increments** within each step.
 For an open-phase step of length `h`, the scheme is
 
 ```math
-\widetilde X=X_n+h f(X_n)+\sum_rG_{e,r}X_n\Delta W_n^r,
+\widetilde X=X_n+h f(X_n)+\sum_{a\in\mathcal N_0(e)}G_{e,a}X_n\Delta W_n^a,
 ```
 
 ```math
 X_{n+1}=X_n+\frac h2\bigl[f(X_n)+f(\widetilde X)\bigr]
-+\frac12\sum_rG_{e,r}(X_n+\widetilde X)\Delta W_n^r,
-\qquad \Delta W_n^r\sim\mathcal{N}(0,h),
++\frac12\sum_{a\in\mathcal N_0(e)}G_{e,a}(X_n+\widetilde X)\Delta W_n^a,
+\qquad \Delta W_n^a\sim\mathcal{N}(0,h),
 ```
 
-where $`f(X)=A_e(\alpha)X+b(z)`$. The integrator lands on opening and reclosure
+where $`f(X)=A_e(\alpha)X+P(z)`$. These are the implemented Heun steps, rather
+than an identification of the historical solver used for all manuscript runs.
+The integrator lands on opening and reclosure
 times rather than taking a stochastic step across a switching event. After
 reclosure, propagation uses the nominal affine dynamics without further noise.
 
@@ -512,7 +734,7 @@ convergence before interpreting calibrated parameters or overload probabilities.
 The equivalent Itô drift during the open-phase interval is
 
 ```math
-A_{e,\mathrm I}=A_e(\alpha)+\frac12\sum_{r\in\partial e}G_{e,r}^{\,2}.
+A_{e,\mathrm I}=A_e(\alpha)+\frac12\sum_{a\in\mathcal N_0(e)}G_{e,a}^{\,2}.
 ```
 
 For the specified matrices, this correction belongs to the phase--phase block.
@@ -522,18 +744,29 @@ coupling parameter `alpha`.
 The mean $`\mu=\mathbb{E}[X_t]`$ and covariance $`\Sigma`$ satisfy
 
 ```math
-\dot\mu=A_{e,\mathrm I}\mu+b(z),
+\dot\mu=A_{e,\mathrm I}\mu+P(z),
 ```
 
 ```math
 \dot\Sigma=A_{e,\mathrm I}\Sigma+\Sigma A_{e,\mathrm I}^{\mathsf T}
-+\sum_{r\in\partial e}G_{e,r}
-(\Sigma+\mu\mu^{\mathsf T})G_{e,r}^{\mathsf T}.
++\sum_{a\in\mathcal N_0(e)}G_{e,a}
+(\Sigma+\mu\mu^{\mathsf T})G_{e,a}^{\mathsf T}.
 ```
 
-After reclosure, the drift is `A` and the diffusion terms are absent. The function
+After reclosure, the equations reduce to
+
+```math
+\dot\mu=A\mu+P(z),\qquad
+\dot\Sigma=A\Sigma+\Sigma A^{\mathsf T}.
+```
+
+The function
 `moment_rhs(...; convention=:stratonovich)` evaluates these right-hand sides for
-the matrices supplied to it. It is not the calibration optimizer itself.
+the matrices supplied to it. It does not integrate the piecewise moment system,
+switch matrices at reclosure, build the observation and covariance targets, or
+optimize the calibration objective. Those steps require the corresponding
+calibration workflow. The current trajectory scorer accepts one scalar parameter
+pair; dispatching the fitted `M3/M4` collections requires additional orchestration.
 
 The Itô correction is used when forming Itô moment equations. It must not be added
 a second time to the Stratonovich drift supplied to the Heun integrator.
@@ -547,17 +780,17 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. test/runtests.jl
 ```
 
-Retain the actual generated `Manifest.toml` with the tested release. The existing
-tests must also be updated to check the phase-endpoint matrices specified here;
-a passing test of a different noise matrix is not validation of this model.
+Retain the generated `Manifest.toml` and actual test output with the tested
+release. The current tests should be extended to check the phase-endpoint
+matrices and their nonzero Stratonovich–Itô correction.
 
-The matrix-construction requirement is straightforward: for each endpoint `r`,
-create a `2n`-by-`2n` zero matrix and set its `(n+r,n+r)` entry to `sigma/m_r`.
-This construction must be used by both `prepare_contingency` and the contingencies
-created within `make_surrogate_score`.
+The current `prepare_contingency` and `make_surrogate_score` support
+`noise_structure=:phase_endpoints`. For each endpoint `r`, the builder creates
+a `2n`-by-`2n` zero matrix and sets `(n+r,n+r)` to `sigma/m_r`.
 
-The example below assumes that update has been made. Its explicit matrix check
-stops execution if the builder still returns a different noise structure.
+The following example explicitly selects and checks that structure. It is an
+API example using the current initializer, not a complete reproduction of the
+paper's phase reference, case mapping, calibration, or Figure 4 data.
 
 ```julia
 using CSV, DataFrames, Random
@@ -575,8 +808,12 @@ line_row = 1  # API example only; resolve a manuscript fault using branch_map.cs
 alpha = 0.516
 sigma = 1.5
 
-# Requires the phase-endpoint matrix construction documented above.
-contingency = prepare_contingency(system, line_row; alpha, sigma)
+contingency = prepare_contingency(
+    system, line_row;
+    alpha,
+    sigma,
+    noise_structure=:phase_endpoints
+)
 
 n = system.n
 endpoints = (Int(case.df.From[line_row]), Int(case.df.To[line_row]))
@@ -651,6 +888,35 @@ time across the monitored set. Neither quantity is a peak-flow value or a direct
 temperature calculation. The endpoint of the saved grid is not counted as an
 additional time interval.
 
+`line_overload_indicators` supports an explicit monitored-row subset. The current
+`make_surrogate_score` instead aggregates over every processed branch row. Match
+that choice to the intended monitored set before comparing a run with the paper.
+
+Simultaneous overloads contribute separately to $`S`$, so the global score can
+exceed $`T_h`$ even though each $`S_{ij}`$ is at most $`T_h`$. This accounts for
+the nonzero global probability reported at $`\gamma=10\,\mathrm{s}`$ with a
+10-s screening horizon.
+
+The unconditional and fault-conditioned probabilities are
+
+```math
+\begin{aligned}
+Q_{ij}(\gamma)&=\mathbb P(S_{ij}>\gamma),
+&Q(\gamma)&=\mathbb P(S>\gamma),\\
+Q_{ij}(e;\gamma)&=\mathbb P(S_{ij}>\gamma\mid e),
+&Q(e;\gamma)&=\mathbb P(S>\gamma\mid e).
+\end{aligned}
+```
+
+Here “unconditional” means averaged over the specified initiating-fault law; the
+study as a whole remains conditioned on a fault occurring in the catalogue.
+For positive thresholds, the global event need not equal the union of the
+line-specific threshold events. In general,
+
+```math
+Q(\gamma)\ne\sum_{\{i,j\}\in\mathcal E_m}Q_{ij}(\gamma).
+```
+
 The primary output uses nominal monitored-line coefficients. Large phase
 separations limit the validity of the linearized flow proxy.
 `phase_difference_diagnostics` records per-path maxima and temporal exceedance
@@ -659,128 +925,218 @@ nonlinear or EMT-level assessment.
 
 ## Cross-entropy importance sampling
 
-The manuscript uses unweighted elite-based adaptation: 250 samples per
-iteration, 20 iterations, 25 elites, and retention factor `kappa=0.9`. It learns
-categorical fault probabilities `phi` and one shared exponential duration
-**mean** `r`. This factorized proposal does not learn line–duration dependence
-and is not a likelihood-ratio-weighted CE adaptation. The initial proposal mean
-is `r = 1.0 s`; the nominal mean remains **`lambda0 = 0.1 s`** throughout.
+Appendix E uses unweighted elite-based adaptation with 250 trajectories per
+iteration, 20 iterations, 25 elites, and retention factor $`\kappa=0.9`$.
+It learns categorical fault probabilities $`\phi`$ and one shared exponential
+duration mean $`r`$. The factorized proposal does not learn line–duration
+dependence. The initial categorical law is uniform, the initial proposal mean
+is $`r^{(0)}=1.0\,\mathrm{s}`$, and the nominal mean remains
+$`\tau_0=0.1\,\mathrm{s}`$.
 
-For a catalogue of `E` initiating lines, uniform nominal fault selection and
-the shared-mean proposal give
+For $`n_E=329`$ initiating lines, the nominal and proposal densities are
 
 ```math
-p_Z(e,\tau)=\frac{1}{E\lambda_0}
-\exp\!\left(-\frac{\tau}{\lambda_0}\right),\qquad
+p_Z(e,\tau)=\frac1{n_E\tau_0}
+\exp\!\left(-\frac{\tau}{\tau_0}\right),\qquad
 q_\nu(e,\tau)=\frac{\phi_e}{r}
-\exp\!\left(-\frac{\tau}{r}\right).
+\exp\!\left(-\frac{\tau}{r}\right),\qquad \tau\ge0.
 ```
 
-Here `E = 329` for the manuscript screening catalogue; it is not `25`, the
-number of training or testing lines. Both `lambda0` and `r` are in seconds.
-Their reciprocal rates are `1/lambda0` and `1/r`, respectively.
+The duration parameters $`\tau_0`$ and $`r`$ are means in seconds. The catalogue
+size is 329, rather than the 25 lines used in either global calibration or testing.
 
-After the 20 adaptation iterations, freeze the learned line probabilities and
-shared duration mean. For final-batch sample `k`, the complete likelihood ratio
-is
+### Elite selection and adaptation
+
+At iteration $`\ell`$, select exactly the 25 largest global scores from the 250
+sampled trajectories. Let $`\mathcal I_\ell`$ contain their sample indices. Ties
+must be resolved to retain exactly 25 observations. The elite updates are
 
 ```math
-w_k=\frac{r^{(20)}}{E\phi_{e_k}^{(20)}\lambda_0}
+\widehat\phi_e^{(\ell)}
+=\frac1{25}\sum_{k\in\mathcal I_\ell}\mathbb I\{e_k=e\},
+\qquad
+\widehat r^{(\ell)}
+=\frac1{25}\sum_{k\in\mathcal I_\ell}\tau_k.
+```
+
+The manuscript then smooths probabilities and duration means:
+
+```math
+\begin{aligned}
+\phi_e^{(\ell)}
+&=0.9\,\phi_e^{(\ell-1)}+0.1\,\widehat\phi_e^{(\ell)},\\
+r^{(\ell)}
+&=0.9\,r^{(\ell-1)}+0.1\,\widehat r^{(\ell)}.
+\end{aligned}
+```
+
+Categorical probabilities are renormalized after each update. No likelihood
+weights enter these updates. The elite score threshold is distinct from the
+final event threshold $`\gamma`$. Adaptation stops after 20 iterations; the
+paper does not use a separate convergence stopping rule. The current code orders
+score ties by sample index, while its rate update differs from the mean update
+above, as explained below.
+
+### Frozen proposal and probability estimates
+
+After adaptation, freeze both components, $`\phi^*=\phi^{(20)}`$ and
+$`r^*=r^{(20)}`$, and generate a fresh final batch. Maintain
+$`\phi_e^*>0`$ for every nominally possible initiating line and $`r^*>0`$.
+With the same conditional stochastic-driver law under nominal and proposal
+sampling, the complete likelihood ratio is
+
+```math
+w_k
+=\frac{r^*}{n_E\phi_{e_k}^*\tau_0}
 \exp\!\left[
-\left(\frac{1}{r^{(20)}}-\frac{1}{\lambda_0}\right)\tau_k
+\left(\frac1{r^*}-\frac1{\tau_0}\right)\tau_k
 \right].
 ```
 
-The final estimation law retains **both learned components**. The stored fields
-`res.π` and `res.r` must be interpreted according to the generating code's
-parameter convention, rather than inferred from their names.
+No additional driver likelihood factor is needed. For a strict global exceedance,
+the ordinary importance-sampling estimate is
 
-### Mean–rate convention in the sampler
+```math
+\widehat Q(\gamma)
+=\frac1N\sum_{k=1}^N w_k\,\mathbb I\{S_k>\gamma\}.
+```
 
-With a mean parameter, Julia's unit-exponential draw is scaled by multiplication:
+For a conditional risk-map entry and a conditional global score, use
+
+```math
+\begin{aligned}
+\widehat Q_{ij}(e;\gamma)
+&=\frac1{N\pi_e}\sum_{k=1}^N
+w_k\,\mathbb I\{e_k=e\}\,\mathbb I\{S_{ij}^{(k)}>\gamma\},\\
+\widehat Q(e;\gamma)
+&=\frac1{N\pi_e}\sum_{k=1}^N
+w_k\,\mathbb I\{e_k=e\}\,\mathbb I\{S_k>\gamma\},
+\qquad \pi_e=\frac1{n_E}.
+\end{aligned}
+```
+
+The denominator uses the nominal mass $`\pi_e`$, rather than the learned
+proposal mass $`\phi_e^*`$. The Figure 5 entries measure more than one second
+of accumulated element exposure within the 10-s horizon. They do not measure
+the probability that the open-phase duration itself exceeds one second.
+
+These formulas specify the conditional estimates. The standard scorer returns
+only the global scalar score, and `final_samples.csv` does not retain every
+path's line-specific indicators. Producing the full fault–element matrix requires
+retaining the individual $`S_{ij}`$ values or replaying the saved trajectories
+from their durations, fault indices, driver seeds, and exact model settings.
+
+All comparisons are strict `>`, including at `γ = 0`. Final probability
+estimates use ordinary weights and are not clipped to `[0,1]`. Normalized weights
+are reserved for diagnostics. Zero observed events do not establish zero risk.
+Keep the original duration draw in the weight even when it exceeds the screening
+horizon and the altered network remains active throughout the observed trajectory.
+
+### Sampling uncertainty and weight diagnostics
+
+For $`Y_k=w_k\mathbb I\{S_k>\gamma\}`$, the final-batch standard error is
+
+```math
+\widehat{\mathrm{se}}(\widehat Q)
+=\sqrt{\frac{\sum_{k=1}^N(Y_k-\widehat Q)^2}{N(N-1)}},
+\qquad
+\operatorname{RelSE}(\widehat Q)
+=\frac{\widehat{\mathrm{se}}(\widehat Q)}{\widehat Q}.
+```
+
+The standard-error calculation requires $`N>1`$ and a finite contribution
+variance; relative SE additionally requires $`\widehat Q>0`$. With positive
+categorical masses, $`r^*>\tau_0/2`$ is a sufficient condition for finite second
+moments of the weights in this exponential family.
+
+The weight-based diagnostics in Table III are
+
+```math
+\operatorname{ESS}_w
+=\frac{\left(\sum_{k=1}^N w_k\right)^2}{\sum_{k=1}^N w_k^2},
+\qquad
+\widetilde w_k=\frac{w_k}{\sum_{j=1}^N w_j},
+\qquad
+\widetilde w_{\max}=\max_k\widetilde w_k.
+```
+
+Weight ESS describes the distribution of all weights. It does not replace the
+event-specific standard error. The run driver also records event-contribution
+ESS and hit counts as additional diagnostics.
+
+### Mean–rate convention in the current sampler
+
+In a mean-parameterized sampler, a unit-exponential draw is multiplied by the
+duration mean:
 
 ```julia
 using Random
-rng = Xoshiro(2026)  # Example stream, not a manuscript run identifier.
+rng = Xoshiro(2026)  # Illustrative stream; not a manuscript run identifier.
 
-lambda0_mean_s = 0.1
-proposal_mean_s = 1.0  # Initial value; freeze the learned value for final sampling.
+tau0_mean_s = 0.1
+proposal_mean_s = 1.0  # Initial value; use the frozen learned mean for estimation.
 
-tau_nominal = lambda0_mean_s * randexp(rng)
+tau_nominal = tau0_mean_s * randexp(rng)
 tau_proposal = proposal_mean_s * randexp(rng)
 ```
 
-The earlier README described a sampler using `randexp(rng)/r`, while writing
-the densities in the mean convention above. That expression treats the code
-variable `r` as a **rate**, not a mean. If a code revision retains a rate-based
-interface, use explicitly named reciprocal rates and a likelihood consistent
-with the distribution actually sampled. For rates `rate0 = 1/lambda0` and
-`rateq = 1/r`, the same likelihood is
+The checked Julia implementation instead uses `randexp(rng) / rate`.
+Its fields `r0`, `res.r`, and `lambda` are rates in inverse seconds, and `res.π`
+contains the learned categorical proposal. Thus the manuscript's nominal law
+requires `lambda = 10.0`, or `nominal_duration_rate = 10.0` in the configuration.
+The current setting `0.1` represents a mean of 10 s.
+
+With $`\lambda_0^{\mathrm{rate}}=1/\tau_0`$ and
+$`\lambda_q^{\mathrm{rate}}=1/r^*`$, the equivalent likelihood is
 
 ```math
-w_k=\frac{\mathrm{rate0}}{E\phi_{e_k}\,\mathrm{rateq}}
-\exp\!\left[(\mathrm{rateq}-\mathrm{rate0})\tau_k\right].
+w_k
+=\frac{\lambda_0^{\mathrm{rate}}}
+{n_E\phi_{e_k}^*\lambda_q^{\mathrm{rate}}}
+\exp\!\left[
+\left(\lambda_q^{\mathrm{rate}}-\lambda_0^{\mathrm{rate}}\right)\tau_k
+\right].
 ```
 
-This README does not change the Julia sampler. Check the sampler, adaptation
-update, configuration, likelihood, and exported metadata together before a new
-run. In particular, smoothing means and smoothing rates are different updates;
-renaming an existing rate field does not implement the manuscript's mean-based
-adaptation. Preserve the convention used in historical outputs instead of
-silently relabeling them.
+For fixed nominal and proposal laws, this rate-form likelihood is equivalent
+to the mean-form expression. The adaptation sequences still differ:
+`cem_exponential` currently updates its rate by smoothing the reciprocal elite
+mean. Reproducing Eq. (E11) requires smoothing the means first and taking a
+reciprocal only where a rate-based sampler or likelihood needs one. Changing a
+field name or only the nominal rate does not implement that update. Historical
+outputs must retain the convention used when they were generated.
 
-### Probability estimates
+### Configuration and run driver
 
-Use a fresh final batch with the same conditional stochastic-driver law as the
-nominal model, so no additional driver likelihood factor is required. The
-assessment is conditioned on a fault; it does not sample a no-fault category.
-For a strict global exceedance, the estimate is
-
-```math
-\widehat Q(\gamma)=\frac{1}{N}\sum_{k=1}^{N}
-w_k\,\mathbb{I}\{S_k>\gamma\}.
-```
-
-For the risk-matrix entry conditional on initiating line `e`, use
-
-```math
-\widehat Q_{ij}(e;\gamma)=\frac{1}{N\pi_e}
-\sum_{k=1}^{N}w_k\,
-\mathbb{I}\{e_k=e\}\,
-\mathbb{I}\{S_{ij}^{(k)}>\gamma\},
-\qquad \pi_e=\frac{1}{E}.
-```
-
-The nominal mass `pi_e` is distinct from the learned proposal mass `phi_e`.
-The displayed risk matrix uses `gamma = 1 s` and `T_h = 10 s`. Its entries
-measure more than one second of accumulated exposure within that horizon,
-not the probability that the open-phase duration itself exceeds one second.
-
-All surrogate randomness must use the RNG passed to the scorer. Failed or
-nonfinite solves raise an error rather than contributing a safe-event indicator.
-Final estimates use ordinary importance weights, not self-normalized weights,
-and are not clipped to `[0,1]`. All event comparisons are strict `>`, including
-at `gamma = 0`. Zero observed events do not establish zero risk.
-
-In the experiment configuration, set:
+For the phase-endpoint Heun model and the paper's nominal duration law, the
+relevant top-level entries in the TOML configuration are
 
 ```toml
 backend = "stratonovich_heun"
+noise_structure = "phase_endpoints"
+nominal_duration_rate = 10.0
+proposal_initial_rate = 1.0
 ```
 
-Also align the matrix-construction settings with the phase-endpoint model before
-running the driver. The existing configuration is not updated by editing this
-README. Once the builder, configuration, and tests agree, the run command is:
+The two rate entries represent means of `0.1 s` and `1.0 s`, respectively.
+These settings do not resolve the mean-smoothing update, phase-reference
+convention, or 329-line catalogue mapping. Complete those implementation and
+input checks before treating a run as a reproduction of Paper 3.
+
+The driver command, with a new output directory, is
 
 ```sh
 julia --project=. scripts/run_wecc_cem.jl config/wecc240.toml results/wecc240/runs/wecc-run-001
 ```
 
-Start with a small final batch. Use a new output directory for every run. The
-driver uses separate adaptation and estimation streams and can evaluate several
-thresholds from the same final batch. In that case, adaptation is counted once,
-not once for each threshold row. The scorer and its cached contingency models
-are serial; do not share the mutable cache or RNG across worker threads.
+Use a small final batch when checking a revised configuration. The driver uses
+separate adaptation and final-estimation streams, and all stochastic trajectory
+draws use the RNG supplied to the scorer. Failed or nonfinite solves raise an
+error rather than adding a non-exceedance to the estimate. Several thresholds
+can be evaluated from the same final batch; in that case, adaptation is counted
+once. Each displayed CEM run in the paper's timing table instead includes its
+own adaptation. The current scorer and cached contingency models are serial;
+parallel evaluation requires separate mutable caches and random streams.
 
 ## Saved outputs and reproducibility
 
@@ -798,7 +1154,8 @@ are serial; do not share the mutable cache or RNG across worker threads.
 | `Project.toml`, `Manifest.toml` | Project specification and resolved environment when available |
 
 Preserve samples as well as seeds. Record the phase reference, mass normalization,
-state ordering, endpoint amplitudes, opening and reclosing times, internal `dt`,
+state ordering, the amplitude shared by the fault endpoints, opening and reclosing
+times, internal `dt`,
 output `saveat`, and event-comparison convention. Keep the exact source revision
 that generated each result.
 
@@ -824,11 +1181,14 @@ These numerical records must not treat a seed as an input to the exact
 deterministic moment solution.
 
 Record adaptation and estimation runtimes separately, including compilation and
-initialization policies. The current run driver times computation separately
-from file serialization. Read [REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) for the
+initialization policies. The current driver records input loading and nominal
+system preparation separately from the adaptation-plus-estimation timer. File
+serialization is also outside that timer, so its `total_time_s` is not complete
+end-to-end latency. Read [REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) for the
 run-record specification and [VALIDATION_STATUS.md](docs/VALIDATION_STATUS.md) for
-the checks completed during preparation. Those records must be updated when the
-phase-endpoint implementation is tested.
+the checks completed during the earlier preparation stage. A new release should
+add the actual phase-endpoint test results and its resolved model, phase-reference,
+duration-parameter, and catalogue settings.
 
 ## Calibration archive and ParaEMT provenance
 
@@ -848,8 +1208,9 @@ than the global fit. `M3` and `M4` organize the same additional reference family
 into different parameter-sharing rules. Archive membership and completeness
 must be established from scenario metadata, not from the number of ZIP files.
 
-The previously documented sweep over 15 open-phase durations contains **17,250**
-line/scale/duration combinations. It is a separate archive description, not the
+Earlier repository documentation describes a sweep over 15 open-phase durations
+with **17,250** line/scale/duration combinations. That description remains subject
+to verification against an archive manifest. It is a separate archive description, not the
 definition of Figures 9–10: those figures use nominal injections without an
 injection-rescaling sweep. None of these counts determines the number of
 independent stochastic realizations.
@@ -919,10 +1280,10 @@ accessible in the ZIP archives linked under
 [Calibration archive and ParaEMT provenance](#calibration-archive-and-paraemt-provenance).
 
 Freeze the tested code as a versioned release and archive the associated reference
-data with a manifest and checksums. Link the code release and data archive in both
-directions. Fill the release identifiers in `manuscript/references.bib` and use
-the after-release Data Availability statement only after the listed materials
-are publicly accessible.
+data with a manifest and checksums. Link the code revision and data version in
+the paper's bibliography and the release record. The checked repository has no
+`manuscript/` directory or completed archival DOI record; this README does not
+assign an unverified release identifier.
 
 The manuscript cites this repository for the exact fault identifiers, the global
 `M1/M2` training/testing partition, and the additional `M3/M4` calibration
@@ -937,11 +1298,21 @@ Associate that citation with the actual code commit and data manifest when
 reproducing a reported experiment. A link to the current repository does not
 identify the historical revision that generated a result.
 
-Related work and reference software are listed in the manuscript bibliography,
-including the N1Plus studies and the ParaEMT publications. Preserve upstream
-notices for the original case files and distinguish third-party licensing from
-the license governing this project's own code. The repository's license template
-must be completed by the rights holders before release.
+When using this study, cite the paper as well as the code and data version:
+
+> A. Almada, L. Pagnier, I. Goldshtein, and M. Chertkov,
+> “Counterfactual Screening of Rare Secondary Overloads in Power Grids with a
+> Stochastic Surrogate for Electromagnetic Transient Simulations,”
+> [arXiv:2611.20212](https://arxiv.org/abs/2611.20212).
+
+The related studies are available at [arXiv:2510.18007](https://arxiv.org/abs/2510.18007)
+and [arXiv:2602.12293](https://arxiv.org/abs/2602.12293). The manuscript bibliography
+also identifies the ParaEMT publications and case-data sources.
+
+Preserve the [upstream notice](data/wecc240/upstream/UPSTREAM_LICENSE.md) for the
+original case inputs. The checked tree contains no root project `LICENSE` file;
+the code's licensing terms should be specified by the rights holders. An upstream
+notice does not by itself license this project's code.
 
 This software supports research into contingency screening. It is not a protection
 relay implementation or an operational security certification. Probability-zone
