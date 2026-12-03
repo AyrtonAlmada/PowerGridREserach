@@ -1031,13 +1031,13 @@ horizon and the altered network remains active throughout the observed trajector
 
 For $`Y_k=w_k\mathbb I\{S_k>\gamma\}`$, the final-batch standard error is
 
-```math
+$$
 \widehat{\mathrm{se}}(\widehat Q)
 =\sqrt{\frac{\sum_{k=1}^N(Y_k-\widehat Q)^2}{N(N-1)}},
 \qquad
 \operatorname{RelSE}(\widehat Q)
 =\frac{\widehat{\mathrm{se}}(\widehat Q)}{\widehat Q}.
-```
+$$
 
 The standard-error calculation requires $`N>1`$ and a finite contribution
 variance; relative SE additionally requires $`\widehat Q>0`$. With positive
@@ -1046,14 +1046,14 @@ moments of the weights in this exponential family.
 
 The weight-based diagnostics in Table III are
 
-```math
+$$
 \operatorname{ESS}_w
 =\frac{\left(\sum_{k=1}^N w_k\right)^2}{\sum_{k=1}^N w_k^2},
 \qquad
 \widetilde w_k=\frac{w_k}{\sum_{j=1}^N w_j},
 \qquad
 \widetilde w_{\max}=\max_k\widetilde w_k.
-```
+$$
 
 Weight ESS describes the distribution of all weights. It does not replace the
 event-specific standard error. The run driver also records event-contribution
