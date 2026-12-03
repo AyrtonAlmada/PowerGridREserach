@@ -1032,11 +1032,11 @@ horizon and the altered network remains active throughout the observed trajector
 For $`Y_k=w_k\mathbb I\{S_k>\gamma\}`$, the final-batch standard error is
 
 $$
-\widehat{\mathrm{se}}(\widehat Q)
+\widehat{\text{se}}(\widehat Q)
 =\sqrt{\frac{\sum_{k=1}^N(Y_k-\widehat Q)^2}{N(N-1)}},
 \qquad
-RelSE(\widehat Q)
-=\frac{\widehat{\mathrm{se}}(\widehat Q)}{\widehat Q}.
+\text{RelSE}(\widehat Q)
+=\frac{\widehat{\text{se}}(\widehat Q)}{\widehat Q}.
 $$
 
 The standard-error calculation requires $`N>1`$ and a finite contribution
