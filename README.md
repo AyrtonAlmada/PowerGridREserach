@@ -15,11 +15,6 @@ calculations, and cross-entropy importance sampling of rare secondary overloads.
 **Project repository:** [AyrtonAlmada/PowerGridREserach](https://github.com/AyrtonAlmada/PowerGridREserach)  
 **EMT reference software:** [NatLabRockies/ParaEMT_public](https://github.com/NatLabRockies/ParaEMT_public)
 
-The equations, protocol, and reported results below follow the manuscript reviewed
-on **3 December 2026**. Section, equation, figure, and table numbers refer to that
-version. The displayed results are transcribed from the paper; they are not new
-simulation results.
-
 ## Repository status
 
 The implementation statements below refer to repository commit
