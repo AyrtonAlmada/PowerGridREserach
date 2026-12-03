@@ -1035,7 +1035,7 @@ $$
 \widehat{\mathrm{se}}(\widehat Q)
 =\sqrt{\frac{\sum_{k=1}^N(Y_k-\widehat Q)^2}{N(N-1)}},
 \qquad
-\operatorname{RelSE}(\widehat Q)
+RelSE(\widehat Q)
 =\frac{\widehat{\mathrm{se}}(\widehat Q)}{\widehat Q}.
 $$
 
@@ -1047,7 +1047,7 @@ moments of the weights in this exponential family.
 The weight-based diagnostics in Table III are
 
 $$
-\operatorname{ESS}_w
+ESS_w
 =\frac{\left(\sum_{k=1}^N w_k\right)^2}{\sum_{k=1}^N w_k^2},
 \qquad
 \widetilde w_k=\frac{w_k}{\sum_{j=1}^N w_j},
